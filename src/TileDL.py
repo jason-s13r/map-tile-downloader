@@ -137,7 +137,7 @@ def get_tiles_for_polygons(polygons_data, min_zoom, max_zoom):
         zoom_start_time = time.time()
         zoom_tiles = []
         print(f"Zoom {z}: Computing tiles for all polygons...")
-        for region in [overall_polygon]:
+        for region in polygons:
             w, s, e, n = region.bounds
             region_tiles = []
             region_start_time = time.time()
