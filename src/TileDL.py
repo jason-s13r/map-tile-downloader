@@ -129,29 +129,44 @@ def get_tiles_for_polygons(polygons_data, min_zoom, max_zoom):
     """Generate list of tiles that intersect with the given polygons for the specified zoom range."""
     polygons = [Polygon([(lng, lat) for lat, lng in poly]) for poly in polygons_data]
     overall_polygon = unary_union(polygons)
-    west, south, east, north = overall_polygon.bounds
     all_tiles = []
 
+    start_time = time.time()
+
     for z in range(min_zoom, max_zoom + 1):
-        start_time = time.time()
-        print(f"Zoom {z}: Computing tiles for bounding box ({west}, {south}, {east}, {north})...")
-        iter = mercantile.tiles(west, south, east, north, zooms=[z])
-        tiles = list(iter)
-        elapsed_time = time.time() - start_time
-        print(f"Zoom {z}: Computed {len(tiles)} candidate tiles in {elapsed_time:.2f} seconds.")
-        intersection_start_time = time.time()
-        print(f"Zoom {z}: Checking tile intersections with polygons...")
-        for tile in tiles:
-            tile_bbox = mercantile.bounds(tile)
-            tile_box = box(tile_bbox.west, tile_bbox.south, tile_bbox.east, tile_bbox.north)
-            if any(tile_box.intersects(poly) for poly in polygons):
-                all_tiles.append(tile)
-        elapsed_time = time.time() - intersection_start_time
-        print(f"Zoom {z}: Checked intersections for {len(list(tiles))} tiles in {elapsed_time:.2f} seconds.")
-        elapsed_time = time.time() - start_time
-        print(f"Zoom {z}: Found {len(all_tiles)} tiles in {elapsed_time:.2f} seconds.")
+        zoom_start_time = time.time()
+        zoom_tiles = []
+        print(f"Zoom {z}: Computing tiles for all polygons...")
+        for region in [overall_polygon]:
+            w, s, e, n = region.bounds
+            region_tiles = []
+            region_start_time = time.time()
+            print(f".. Zoom {z}: Computing tiles for bounding box ({w}, {s}, {e}, {n})...")
+            iter = mercantile.tiles(w, s, e, n, zooms=[z])
+            tiles = list(iter)
+            elapsed_time = time.time() - region_start_time
+            print(f".... Zoom {z}: Computed {len(tiles)} candidate tiles in {elapsed_time:.2f} seconds.")
+            intersection_start_time = time.time()
+            print(f".... Zoom {z}: Checking tile intersections with polygons...")
+            for tile in tiles:
+                tile_bbox = mercantile.bounds(tile)
+                tile_box = box(tile_bbox.west, tile_bbox.south, tile_bbox.east, tile_bbox.north)
+                if any(tile_box.intersects(poly) for poly in polygons):
+                    region_tiles.append(tile)
+            elapsed_time = time.time() - intersection_start_time
+            print(f".... Zoom {z}: Checked intersections for {len(list(tiles))} tiles in {elapsed_time:.2f} seconds.")
+            elapsed_time = time.time() - region_start_time
+            print(f".... Zoom {z}: Found {len(region_tiles)} tiles in {elapsed_time:.2f} seconds.")
+            zoom_tiles.extend(region_tiles)
+        elapsed_time = time.time() - zoom_start_time
+        all_tiles.extend(zoom_tiles)
+        print(f".. Zoom {z}: Found {len(zoom_tiles)} tiles in {elapsed_time:.2f} seconds.")
 
     all_tiles.sort(key=lambda tile: (tile.z, -tile.x, tile.y))
+
+    elapsed_time = time.time() - start_time
+    print(f"Total time taken: {elapsed_time:.2f} seconds.")
+
     return all_tiles
 
 def download_tiles_with_retries(tiles, map_style, style_cache_dir, convert_to_8bit):
