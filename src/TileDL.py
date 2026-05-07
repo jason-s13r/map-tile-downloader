@@ -131,13 +131,26 @@ def get_tiles_for_polygons(polygons_data, min_zoom, max_zoom):
     overall_polygon = unary_union(polygons)
     west, south, east, north = overall_polygon.bounds
     all_tiles = []
+
     for z in range(min_zoom, max_zoom + 1):
-        tiles = mercantile.tiles(west, south, east, north, zooms=[z])
+        start_time = time.time()
+        print(f"Zoom {z}: Computing tiles for bounding box ({west}, {south}, {east}, {north})...")
+        iter = mercantile.tiles(west, south, east, north, zooms=[z])
+        tiles = list(iter)
+        elapsed_time = time.time() - start_time
+        print(f"Zoom {z}: Computed {len(tiles)} candidate tiles in {elapsed_time:.2f} seconds.")
+        intersection_start_time = time.time()
+        print(f"Zoom {z}: Checking tile intersections with polygons...")
         for tile in tiles:
             tile_bbox = mercantile.bounds(tile)
             tile_box = box(tile_bbox.west, tile_bbox.south, tile_bbox.east, tile_bbox.north)
             if any(tile_box.intersects(poly) for poly in polygons):
                 all_tiles.append(tile)
+        elapsed_time = time.time() - intersection_start_time
+        print(f"Zoom {z}: Checked intersections for {len(list(tiles))} tiles in {elapsed_time:.2f} seconds.")
+        elapsed_time = time.time() - start_time
+        print(f"Zoom {z}: Found {len(all_tiles)} tiles in {elapsed_time:.2f} seconds.")
+
     all_tiles.sort(key=lambda tile: (tile.z, -tile.x, tile.y))
     return all_tiles
 
