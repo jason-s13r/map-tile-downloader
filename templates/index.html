@@ -18,22 +18,35 @@
             height: 100vh;
             width: 100%;
         }
-        .form-container {
+        #zoom-indicator {
             position: absolute;
-            top: 8px;
+            bottom: 10px;
+            left: 10px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 4px 8px;
+            border-radius: 4px;
+            box-shadow: 0 0 4px rgba(0,0,0,0.3);
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
             right: 10px;
             z-index: 1000;
-            background: rgba(234, 233, 233, 0.822);
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .form-container {
+            background: rgba(234, 233, 233, 0.9);
             padding: 10px;
             border-radius: 8px;
             box-shadow: 0 0 10px rgba(0,0,0,0.5);
         }
         #progress {
-            position: absolute;
-            top: 188px;
-            right: 11px;
-            z-index: 1000;
-            background: rgba(241, 242, 243, 0.736);
+            background: rgba(241, 242, 243, 0.7);
             padding: 10px;
             border-radius: 5px;
             box-shadow: 2px 4px 8px rgba(0,0.2,0,0.5);
@@ -43,24 +56,32 @@
 <body>
     <div style="position: relative;">
         <div id="map"></div>
-        <div class="form-container">
-            <form id="downloadForm">
-                <label for="map_style">Map Style:</label>
-                <select id="map_style" name="map_style"></select><br>
-                <label for="min_zoom">Min Zoom (0-19):</label>
-                <input type="number" id="min_zoom" name="min_zoom" min="0" max="19" value="10" required><br>
-                <label for="max_zoom">Max Zoom (0-19):</label>
-                <input type="number" id="max_zoom" name="max_zoom" min="0" max="19" value="12" required><br>
-                <input type="checkbox" id="use_cache" name="use_cache"> Use cached tiles<br>
-                <input type="checkbox" id="convert_to_8bit" checked> Convert to 8 bit for Meshtastic UI Maps<br>
-                <input type="checkbox" id="view_cached_tiles"> View cached tiles<br>
-                <button type="button" id="downloadBtn">Download Tiles</button>
-                <button type="button" id="downloadWorldBtn">Download World Basemap</button>
-                <button type="button" id="cancelBtn" disabled>Cancel Download</button>
-                <button type="button" id="deleteCacheBtn">Delete Cache</button>
-            </form>
+        <div id="zoom-indicator">Zoom: 13</div>
+        <div id="info">
+            <div class="form-container">
+                <form id="downloadForm">
+                    <label for="map_style">Map Style:</label>
+                    <select id="map_style" name="map_style"></select><br>
+                    <label for="min_zoom">Min Zoom (0-19):</label>
+                    <input type="number" id="min_zoom" name="min_zoom" min="0" max="19" value="0" required><br>
+                    <label for="max_zoom">Max Zoom (0-19):</label>
+                    <input type="number" id="max_zoom" name="max_zoom" min="0" max="19" value="17" required><br>
+                    <input type="checkbox" id="use_cache" name="use_cache"> Use cached tiles<br>
+                    <input type="checkbox" id="convert_to_8bit" checked> Convert to 8 bit for Meshtastic UI Maps<br>
+                    <input type="checkbox" id="view_cached_tiles"> View cached tiles<br>
+                    <button type="button" id="downloadBtn">Download Tiles</button>
+                    <button type="button" id="downloadWorldBtn">Download World Basemap</button>
+                    <button type="button" id="cancelBtn" disabled>Cancel Download</button>
+                    <button type="button" id="deleteCacheBtn">Delete Cache</button>
+                    <hr>
+                    <button type="button" id="exportShapesBtn">Export Shapes (JSON)</button>
+                    <button type="button" id="importShapesBtn">Import Shapes (JSON)</button>
+                    <button type="button" id="clearShapesBtn">Clear Shapes</button>
+                    <input type="file" id="importFileInput" accept=".json" style="display:none">
+                </form>
+            </div>
+            <div id="progress">Ready</div>
         </div>
-        <div id="progress">Ready</div>
     </div>
 
     <script>
@@ -94,14 +115,58 @@
         });
         map.addControl(drawControl);
 
+        // Load shapes from localStorage on init
+        function loadShapesFromStorage() {
+            var saved = localStorage.getItem('mapShapes');
+            if (saved) {
+                try {
+                    var shapes = JSON.parse(saved);
+                    shapes.forEach(function(shapeGeoJSON) {
+                        var layer = L.geoJSON(shapeGeoJSON);
+                        layer.eachLayer(function(l) {
+                            drawnItems.addLayer(l);
+                        });
+                    });
+                    document.getElementById('downloadBtn').disabled = drawnItems.getLayers().length === 0;
+                } catch (e) {
+                    console.error('Failed to load shapes from storage:', e);
+                }
+            }
+        }
+
+        // Save shapes to localStorage
+        function saveShapesToStorage() {
+            var shapes = [];
+            drawnItems.eachLayer(function(layer) {
+                if (layer.toGeoJSON) {
+                    shapes.push(layer.toGeoJSON().geometry);
+                }
+            });
+            localStorage.setItem('mapShapes', JSON.stringify(shapes));
+        }
+
         map.on('draw:created', function(e) {
             drawnItems.addLayer(e.layer);
             document.getElementById('downloadBtn').disabled = drawnItems.getLayers().length === 0;
+            saveShapesToStorage();
+        });
+
+        map.on('draw:edited', function() {
+            saveShapesToStorage();
         });
 
         map.on('draw:deleted', function() {
             document.getElementById('downloadBtn').disabled = drawnItems.getLayers().length === 0;
+            saveShapesToStorage();
         });
+
+        // Update zoom indicator
+        map.on('zoomend', function() {
+            document.getElementById('zoom-indicator').textContent = 'Zoom: ' + map.getZoom();
+        });
+
+        // Load saved shapes after map initialization
+        loadShapesFromStorage();
 
         // Create layer groups
         var missingTilesLayer = L.layerGroup().addTo(map);
@@ -316,6 +381,68 @@
             var progressText = `Progress: ${progress}% (${downloadedTiles} downloaded, ${skippedTiles} skipped, ${failedTiles} failed / ${totalTiles})`;
             document.getElementById('progress').innerHTML = progressText;
         }
+
+        // Export shapes to JSON file
+        document.getElementById('exportShapesBtn').addEventListener('click', function() {
+            var shapes = [];
+            drawnItems.eachLayer(function(layer) {
+                if (layer.toGeoJSON) {
+                    shapes.push(layer.toGeoJSON());
+                }
+            });
+            if (shapes.length === 0) {
+                alert('No shapes to export.');
+                return;
+            }
+            var dataStr = JSON.stringify(shapes, null, 2);
+            var blob = new Blob([dataStr], {type: 'application/json'});
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'map-shapes.json';
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        // Import shapes from JSON file
+        document.getElementById('importShapesBtn').addEventListener('click', function() {
+            document.getElementById('importFileInput').click();
+        });
+
+        document.getElementById('importFileInput').addEventListener('change', function(e) {
+            var file = e.target.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function(event) {
+                try {
+                    var shapes = JSON.parse(event.target.result);
+                    drawnItems.clearLayers();
+                    shapes.forEach(function(shapeGeoJSON) {
+                        var geojson = shapeGeoJSON.geometry ? shapeGeoJSON.geometry : shapeGeoJSON;
+                        var layer = L.geoJSON(geojson);
+                        layer.eachLayer(function(l) {
+                            drawnItems.addLayer(l);
+                        });
+                    });
+                    saveShapesToStorage();
+                    document.getElementById('downloadBtn').disabled = drawnItems.getLayers().length === 0;
+                    alert('Shapes imported successfully!');
+                } catch (err) {
+                    alert('Failed to import shapes: ' + err.message);
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = ''; // Reset file input
+        });
+
+        // Clear all shapes
+        document.getElementById('clearShapesBtn').addEventListener('click', function() {
+            if (confirm('Are you sure you want to clear all shapes?')) {
+                drawnItems.clearLayers();
+                localStorage.removeItem('mapShapes');
+                document.getElementById('downloadBtn').disabled = true;
+            }
+        });
     </script>
 </body>
 </html>
