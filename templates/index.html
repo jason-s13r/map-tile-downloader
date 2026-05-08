@@ -376,6 +376,12 @@
             alert(data.message);
         });
 
+        socket.on('server_shutdown', function(data) {
+            console.log('[Server Shutdown]:', data.message);
+            socket.disconnect();
+            alert('Server has shut down. Connection closed.');
+        });
+
         function updateProgress() {
             var progress = ((downloadedTiles + skippedTiles + failedTiles) / totalTiles * 100).toFixed(2);
             var progressText = `Progress: ${progress}% (${downloadedTiles} downloaded, ${skippedTiles} skipped, ${failedTiles} failed / ${totalTiles})`;

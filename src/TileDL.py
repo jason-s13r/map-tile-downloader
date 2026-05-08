@@ -1,6 +1,7 @@
-import subprocess
 import sys
 import os
+import argparse
+import signal
 from flask import Flask, render_template, request, send_file, jsonify
 from flask_socketio import SocketIO, emit
 import mercantile
@@ -26,20 +27,6 @@ DOWNLOADS_DIR = BASE_DIR / 'downloads'
 CACHE_DIR.mkdir(exist_ok=True)
 DOWNLOADS_DIR.mkdir(exist_ok=True)
 
-## Note: Moved to 'utils/dependency_installer.py'
-# Ensure dependencies are installed
-#def install_dependencies():
-#    try:
-#        with open('requirements.txt', 'r') as f:
-#            requirements = f.read().splitlines()
-#        subprocess.check_call([sys.executable, '-m', 'pip', 'install', *requirements])
-#    except subprocess.CalledProcessError as e:
-#        print(f"Failed to install dependencies: {e}")
-#        sys.exit(1)
-#
-## Install dependencies on startup if not already installed
-#install_dependencies()
-
 app = Flask(__name__, template_folder='../templates')
 socketio = SocketIO(app)
 
@@ -57,6 +44,23 @@ else:
 
 # Global event for cancellation
 download_event = threading.Event()
+
+# Flag to track server shutdown
+server_shutdown = threading.Event()
+
+def signal_handler(signum, frame):
+    """Handle Ctrl+C and other termination signals gracefully."""
+    print("\nShutting down server...")
+    socketio.emit('server_shutdown', {'message': 'Server is shutting down'})
+    server_shutdown.set()
+    download_event.clear()
+    # Give clients a moment to receive the shutdown event
+    time.sleep(0.5)
+    sys.exit(0)
+
+# Register signal handlers
+signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
 
 def sanitize_style_name(style_name):
     """Convert map style name to a filesystem-safe directory name."""
@@ -325,6 +329,12 @@ def get_cached_tiles_route(style_name):
     return jsonify(cached_tiles)
 
 if __name__ == '__main__':
+    # Parse command-line arguments
+    parser = argparse.ArgumentParser(description='Map Tile Downloader Server')
+    parser.add_argument('--debug', action='store_true', help='Enable debug mode')
+    parser.add_argument('--port', type=int, default=5000, help='Port to run the server on (default: 5000)')
+    args = parser.parse_args()
+    
     CACHE_DIR.mkdir(exist_ok=True)
     CONFIG_DIR.mkdir(exist_ok=True)
-    socketio.run(app, debug=True)
+    socketio.run(app, debug=args.debug, port=args.port)
