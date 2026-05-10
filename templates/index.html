@@ -421,7 +421,16 @@
             var reader = new FileReader();
             reader.onload = function(event) {
                 try {
-                    var shapes = JSON.parse(event.target.result);
+                    var data = JSON.parse(event.target.result);
+                    // Handle both GeoJSON FeatureCollection and array of Features
+                    var shapes;
+                    if (data.type === 'FeatureCollection') {
+                        shapes = data.features;
+                    } else if (Array.isArray(data)) {
+                        shapes = data;
+                    } else {
+                        throw new Error('Invalid format: expected GeoJSON FeatureCollection or array of Features');
+                    }
                     drawnItems.clearLayers();
                     shapes.forEach(function(shapeGeoJSON) {
                         var geojson = shapeGeoJSON.geometry ? shapeGeoJSON.geometry : shapeGeoJSON;
