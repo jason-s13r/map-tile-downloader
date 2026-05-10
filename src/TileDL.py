@@ -1,3 +1,4 @@
+import io
 import sys
 import os
 import argparse
@@ -96,13 +97,10 @@ def download_tile(tile, map_style, style_cache_dir, convert_to_8bit, max_retries
             response = requests.get(url, headers=headers, timeout=10)
             if response.status_code == 200:
                 tile_dir.mkdir(parents=True, exist_ok=True)
-                with open(tile_path, 'wb') as f:
-                    f.write(response.content)
-                if convert_to_8bit:
-                    with Image.open(tile_path) as img:
-                        if img.mode != 'P':  # Only convert if not already 8-bit palette
-                            img = img.quantize(colors=256)
-                            img.save(tile_path)
+                img = Image.open(io.BytesIO(response.content))
+                if convert_to_8bit and img.mode != 'P':
+                    img = img.quantize(colors=256)
+                img.save(tile_path)
                 bounds = mercantile.bounds(tile)
                 socketio.emit('tile_downloaded', {
                     'west': bounds.west,
